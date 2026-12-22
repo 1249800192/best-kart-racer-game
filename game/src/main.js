@@ -111,9 +111,12 @@ window.addEventListener('blur', () => {
 
 function readInput() {
   let steer = 0;
+  const keyboardSteering = keys.has('arrowleft') || keys.has('a') || keys.has('arrowright') || keys.has('d');
   if (keys.has('arrowleft') || keys.has('a')) steer -= 1;
   if (keys.has('arrowright') || keys.has('d')) steer += 1;
-  if (steer === 0 && mouseSteer !== null && pointerDown) steer = mouseSteer;
+  // While a steering key is held, ignore the pointer so a stray mouse
+  // position cannot take over (e.g. both keys held cancelling out).
+  if (!keyboardSteering && mouseSteer !== null && pointerDown) steer = mouseSteer;
   const accelerate = keys.has('arrowup') || keys.has('w') || pointerDown;
   const input = {
     steer,

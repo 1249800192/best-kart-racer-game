@@ -549,6 +549,7 @@ function drawHUD(ops, state, w, h) {
       text(ops, `${gap >= 0 ? '+' : ''}${gap.toFixed(1)}s`, w - 30 * s, ry, 15 * s, 'rgba(255,255,255,0.65)', 'right', 600);
     }
   });
+  text(ops, 'P: PAUSE · M: MUTE', w - 18 * s, 16 * s + sh + 22 * s, 14 * s, 'rgba(255,255,255,0.75)', 'right', 700);
   // Minimap, left under position.
   drawMinimap(ops, state, 18 * s, 126 * s, 168 * s);
   // Item slot, bottom-right above speedo.
@@ -622,7 +623,8 @@ function drawTitle(ops, state, w, h, meta) {
     const best = (meta.best || [])[i];
     if (best) text(ops, `BEST ${fmtTime(best)}`, px + pw - 48 * s, ry + 38 * s, 17 * s, '#ffd23f', 'right', 800);
   });
-  text(ops, 'ENTER / CLICK — TO THE GRID', px + pw / 2, py + ph - 58 * s, 25 * s, '#ffd23f', 'center', 900);
+  const promptAlpha = Math.sin(state.time * 5) * 0.3 + 0.7;
+  text(ops, 'ENTER / CLICK — TO THE GRID', px + pw / 2, py + ph - 58 * s, 25 * s, `rgba(255,210,63,${promptAlpha.toFixed(2)})`, 'center', 900);
   text(ops, 'WASD / arrows drive · SPACE item · SHIFT drift · mouse steers', px + pw / 2, py + ph - 26 * s, 16.5 * s, 'rgba(255,255,255,0.8)', 'center', 600);
   text(ops, 'Hold W at GO for a launch boost!', w - 30 * s, h - 28 * s, 18 * s, 'rgba(255,255,255,0.9)', 'right', 700);
 }
@@ -651,8 +653,10 @@ function drawResults(ops, state, w, h) {
   rstroke(ops, px, py, pw, ph, 22 * s, 2, 'rgba(255,210,63,0.6)');
   text(ops, r.place === 1 ? 'CHAMPION!' : `FINISHED ${ORDINAL[r.place - 1].toUpperCase()}`, w / 2, py + 64 * s, 46 * s, r.place === 1 ? '#ffd23f' : '#ffffff', 'center', 900);
   text(ops, `${state.circuit.name} · total ${fmtTime(r.totalTime)} · best lap ${fmtTime(r.bestLap)}`, w / 2, py + 94 * s, 19 * s, 'rgba(255,255,255,0.85)', 'center', 600);
+  const podium = r.place <= 3;
+  if (podium) text(ops, '★ PODIUM FINISH! ★', w / 2, py + 126 * s, 24 * s, '#ffd23f', 'center', 900);
   r.rows.forEach((row, i) => {
-    const ry = py + 128 * s + i * 40 * s;
+    const ry = py + (podium ? 158 : 128) * s + i * 40 * s;
     if (row.isPlayer) rrect(ops, px + 24 * s, ry - 27 * s, pw - 48 * s, 36 * s, 10 * s, 'rgba(242,118,46,0.55)');
     text(ops, ORDINAL[i], px + 52 * s, ry, 22 * s, i === 0 ? '#ffd23f' : 'rgba(255,255,255,0.85)', 'left', 900);
     circle(ops, px + 128 * s, ry - 8 * s, 10 * s, row.body);
