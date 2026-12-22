@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Tangerine Turbo GP — a kart racer</title>
+<meta name="description" content="Race 7 rivals over 3 laps of sunset coast, mint highlands and plum dusk. Grab item boxes, drift for boost, and take the chequered flag.">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1c2440; }
+  #game { display: block; touch-action: none; cursor: pointer; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Tangerine Turbo GP kart racing game"></canvas>
+<p class="sr-only">Controls: W A S D or arrow keys drive, Space uses your item, Shift drifts, mouse steers and holding the mouse button accelerates, P pauses, M mutes.</p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
