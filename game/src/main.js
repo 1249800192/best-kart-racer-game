@@ -77,14 +77,17 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
+function pointerSteer(e) {
+  mouseSteer = clamp((e.clientX / window.innerWidth - 0.5) * 2.6, -1, 1);
+}
 canvas.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'mouse') {
-    mouseSteer = clamp((e.clientX / window.innerWidth - 0.5) * 2.6, -1, 1);
-  }
+  // Mouse steers on hover; touch/pen steer while pressed (drag left/right).
+  if (e.pointerType === 'mouse' || pointerDown) pointerSteer(e);
 });
 canvas.addEventListener('pointerdown', (e) => {
   sound.ensure();
   pointerDown = true;
+  pointerSteer(e);
   if (state.phase === 'title') {
     const yFrac = e.clientY / window.innerHeight;
     const xFrac = e.clientX / window.innerWidth;
@@ -98,6 +101,13 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 window.addEventListener('pointerup', () => { pointerDown = false; });
 window.addEventListener('pointercancel', () => { pointerDown = false; });
+// Losing focus must not leave keys stuck down; pause mid-race so the kart
+// does not drive itself while the player is away.
+window.addEventListener('blur', () => {
+  keys.clear();
+  pointerDown = false;
+  if (state.phase === 'racing') state.phase = 'paused';
+});
 
 function readInput() {
   let steer = 0;

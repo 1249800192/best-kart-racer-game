@@ -41,6 +41,7 @@ dusk, grab item boxes, drift for boost, and take the chequered flag.
 | Space | use item |
 | Shift | drift (release for boost) |
 | Mouse | hold button to accelerate, move to steer; click item slot to use |
+| Touch / pen | press and hold to accelerate, drag left/right to steer; tap item slot to use |
 | Enter / click | to the grid, race again |
 | P | pause · Esc title · M mute |
 
