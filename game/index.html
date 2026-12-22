@@ -1,19 +1,41 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Tangerine Turbo GP — a kart racer</title>
-<meta name="description" content="Race 7 rivals over 3 laps of sunset coast, mint highlands and plum dusk. Grab item boxes, drift for boost, and take the chequered flag.">
+<title>Tangerine Turbo GP</title>
 <style>
-  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1c2440; }
-  #game { display: block; touch-action: none; cursor: pointer; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #1b1e2a;
+    font-family: "Trebuchet MS", Verdana, sans-serif;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  #game {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+  }
+  #fallback {
+    position: fixed;
+    inset: auto 12px 12px 12px;
+    color: #ffe8cc;
+    font-size: 14px;
+    text-align: center;
+    pointer-events: none;
+    text-shadow: 0 1px 3px rgba(0,0,0,.7);
+  }
 </style>
 </head>
 <body>
 <canvas id="game" aria-label="Tangerine Turbo GP kart racing game"></canvas>
-<p class="sr-only">Controls: W A S D or arrow keys drive, Space uses your item, Shift drifts, mouse steers and holding the mouse button accelerates, P pauses, M mutes.</p>
+<div id="fallback">🍊 Tangerine Turbo GP — arrows/WASD drive, mouse or touch-drag steers, SPACE uses item, P pause, M mute.</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

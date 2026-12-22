@@ -1,32 +1,33 @@
-// Tangerine Turbo GP — browser entry: input, game loop, persistence and
-// deterministic ?shot= staged frames for screenshots.
+// Tangerine Turbo GP — browser shell: canvas, input, game loop, save data.
 
 import { CIRCUITS } from './track.js';
-import { clamp, newRace, stageRace, startRace, stepRace } from './race.js';
-import { buildScene, paintOps } from './render.js';
-import { SoundDeck } from './audio.js';
+import { newRace, startRace, stepRace } from './race.js';
+import { buildScene } from './render.js';
+import { SoundBank } from './audio.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const sound = new SoundDeck();
+const sound = new SoundBank();
 
-const store = {
-  get(key, fallback) {
-    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
-  },
-  set(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
-  },
-};
+const SAVE_KEY = 'tangerine-turbo-gp';
+let save = { unlocked: 1, best: [] };
+try {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (raw) save = { ...save, ...JSON.parse(raw) };
+} catch { /* storage unavailable: play without saving */ }
 
-let unlocked = clamp(store.get('ttgp-unlocked', 0), 0, CIRCUITS.length - 1);
-let best = store.get('ttgp-best', []);
-let state = newRace(0);
+function persist() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* ignore */ }
+}
 
+let selected = 0;
+let state = newRace(selected);
 const keys = new Set();
-let mouseSteer = null;
 let pointerDown = false;
-let itemQueued = false;
+let pointerSteer = 0;
+let pointerSeen = false;
+let useItemQueued = false;
+let lastCountdownBeep = 4;
 
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -38,158 +39,207 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-function selectCircuit(i) {
-  if (i > unlocked || i === state.circuitIndex) return;
-  state = newRace(i);
-}
-function toGrid() {
+function beginRace(index) {
+  selected = index;
+  state = startRace(newRace(index));
+  lastCountdownBeep = 4;
   sound.ensure();
-  state = startRace(state);
+  sound.startEngine();
 }
+
 function toTitle() {
-  state = newRace(state.circuitIndex);
+  state = newRace(selected);
+  sound.stopEngine();
+}
+
+function onFinish() {
+  const i = state.circuitIndex;
+  if (!save.best[i] || state.raceTime < save.best[i]) save.best[i] = state.raceTime;
+  if (i + 1 < CIRCUITS.length) save.unlocked = Math.max(save.unlocked, i + 2);
+  persist();
 }
 
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
-  if (!e.repeat) {
-    sound.ensure();
-    if (k === ' ' || k === 'enter') itemQueued = true;
-    if (state.phase === 'title') {
-      if (k === 'enter' || k === ' ') toGrid();
-      if (k === 'arrowdown' || k === 's') selectCircuit(Math.min(CIRCUITS.length - 1, state.circuitIndex + 1));
-      if (k === 'arrowup' || k === 'w') selectCircuit(Math.max(0, state.circuitIndex - 1));
-      if (['1', '2', '3'].includes(k)) selectCircuit(Number(k) - 1);
-    } else if (state.phase === 'racing' || state.phase === 'countdown') {
-      if (k === 'p' && state.phase === 'racing') state.phase = 'paused';
-      if (k === 'escape') toTitle();
-      if (k === 'm') sound.toggleMute();
-    } else if (state.phase === 'paused') {
-      if (k === 'p' || k === 'enter') state.phase = 'racing';
-      if (k === 'escape') toTitle();
-    } else if (state.phase === 'finished') {
-      if (k === 'enter' || k === ' ') toGrid();
-      if (k === 'escape') toTitle();
-    }
-  }
   keys.add(k);
+  sound.ensure();
+  if (k === 'm') sound.toggleMute();
+  if (k === ' ') useItemQueued = true;
+
+  if (state.phase === 'title') {
+    if (k === 'arrowdown' || k === 's') selected = Math.min(save.unlocked - 1, selected + 1);
+    if (k === 'arrowup' || k === 'w') selected = Math.max(0, selected - 1);
+    if (['1', '2', '3'].includes(k)) {
+      const i = Number(k) - 1;
+      if (i < save.unlocked) selected = i;
+    }
+    if (k === 'enter' || k === ' ') { sound.play('click'); beginRace(selected); }
+    state = newRace(selected);
+  } else if (state.phase === 'racing' || state.phase === 'countdown') {
+    if (k === 'p' || k === 'escape') state.phase = 'paused';
+  } else if (state.phase === 'paused') {
+    if (k === 'p' || k === 'enter') state.phase = 'racing';
+    if (k === 'r') beginRace(selected);
+    if (k === 'escape') toTitle();
+  } else if (state.phase === 'finished') {
+    if (k === 'enter') beginRace(Math.min(CIRCUITS.length - 1, selected + 1));
+    if (k === 'r') beginRace(selected);
+    if (k === 'escape') toTitle();
+  }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
-function pointerSteer(e) {
-  mouseSteer = clamp((e.clientX / window.innerWidth - 0.5) * 2.6, -1, 1);
-}
-canvas.addEventListener('pointermove', (e) => {
-  // Mouse steers on hover; touch/pen steer while pressed (drag left/right).
-  if (e.pointerType === 'mouse' || pointerDown) pointerSteer(e);
-});
-canvas.addEventListener('pointerdown', (e) => {
-  sound.ensure();
-  pointerDown = true;
-  pointerSteer(e);
-  if (state.phase === 'title') {
-    const yFrac = e.clientY / window.innerHeight;
-    const xFrac = e.clientX / window.innerWidth;
-    // Circuit rows live on the left panel; a tap there selects, elsewhere races.
-    const row = Math.floor((yFrac - 0.36) / 0.103);
-    if (xFrac < 0.52 && row >= 0 && row < CIRCUITS.length && row !== state.circuitIndex) selectCircuit(row);
-    else toGrid();
-  } else if (state.phase === 'finished') toGrid();
-  else if (state.phase === 'paused') state.phase = 'racing';
-  else if (e.clientX > window.innerWidth * 0.82 && e.clientY > window.innerHeight * 0.55) itemQueued = true;
-});
-window.addEventListener('pointerup', () => { pointerDown = false; });
-window.addEventListener('pointercancel', () => { pointerDown = false; });
-// Losing focus must not leave keys stuck down; pause mid-race so the kart
-// does not drive itself while the player is away.
+// Losing focus must never leave the kart accelerating on its own.
 window.addEventListener('blur', () => {
   keys.clear();
   pointerDown = false;
   if (state.phase === 'racing') state.phase = 'paused';
 });
 
+function pointerSteerFromEvent(e) {
+  const rect = canvas.getBoundingClientRect();
+  const frac = (e.clientX - rect.left) / rect.width;
+  return Math.max(-1, Math.min(1, (frac - 0.5) * 2.4));
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  sound.ensure();
+  pointerSeen = true;
+  pointerSteer = pointerSteerFromEvent(e);
+  // Tapping the item slot (bottom centre) spends the item.
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  if (state.phase === 'racing' &&
+      Math.abs(x - rect.width / 2) < 60 && y > rect.height - 130) {
+    useItemQueued = true;
+    return;
+  }
+  pointerDown = true;
+  if (state.phase === 'title') {
+    // Tap a circuit row to select it, tap elsewhere to start.
+    const rowY = rect.height * 0.52;
+    const row = Math.floor((y - rowY + 36) / 58);
+    if (row >= 0 && row < CIRCUITS.length && row < save.unlocked &&
+        Math.abs(x - rect.width / 2) < 280) {
+      selected = row;
+      state = newRace(selected);
+    } else {
+      beginRace(selected);
+    }
+  } else if (state.phase === 'paused') {
+    state.phase = 'racing';
+  } else if (state.phase === 'finished') {
+    beginRace(Math.min(CIRCUITS.length - 1, selected + 1));
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  // Mouse hover steers; touch/pen steer while pressed and dragged.
+  if (e.pointerType === 'mouse' || pointerDown) {
+    pointerSeen = true;
+    pointerSteer = pointerSteerFromEvent(e);
+  }
+});
+const endPointer = () => { pointerDown = false; };
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+
 function readInput() {
-  let steer = 0;
-  const keyboardSteering = keys.has('arrowleft') || keys.has('a') || keys.has('arrowright') || keys.has('d');
-  if (keys.has('arrowleft') || keys.has('a')) steer -= 1;
-  if (keys.has('arrowright') || keys.has('d')) steer += 1;
-  // While a steering key is held, ignore the pointer so a stray mouse
-  // position cannot take over (e.g. both keys held cancelling out).
-  if (!keyboardSteering && mouseSteer !== null && pointerDown) steer = mouseSteer;
-  const accelerate = keys.has('arrowup') || keys.has('w') || pointerDown;
+  const left = keys.has('arrowleft') || keys.has('a');
+  const right = keys.has('arrowright') || keys.has('d');
+  let steer = (right ? 1 : 0) - (left ? 1 : 0);
+  // Keyboard wins while held, so a stray mouse wiggle can't hijack the kart.
+  if (steer === 0 && pointerSeen && (pointerDown || state.phase === 'racing')) {
+    steer = Math.abs(pointerSteer) < 0.08 ? 0 : pointerSteer;
+  }
   const input = {
     steer,
-    accelerate,
+    accelerate: keys.has('arrowup') || keys.has('w') || pointerDown,
     brake: keys.has('arrowdown') || keys.has('s'),
-    drift: keys.has('shift'),
-    useItem: itemQueued,
+    useItem: useItemQueued,
   };
-  itemQueued = false;
+  useItemQueued = false;
+  state.steerVis = steer;
   return input;
 }
 
-let last = performance.now();
-let recordedResult = false;
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  if (state.phase === 'countdown' || state.phase === 'racing') {
-    recordedResult = false;
-    // Two physics substeps keep item/lap crossing detection honest at low fps.
-    for (const event of stepRace(state, readInput(), dt / 2)) sound.event(event);
-    for (const event of stepRace(state, readInput(), dt / 2)) sound.event(event);
-  }
-  if (state.phase === 'title' || state.phase === 'finished') {
-    state.time += dt;
-    if (state.phase === 'finished') {
-      // Victory roll: karts keep cruising behind the results panel.
-      for (const r of state.racers) {
-        r.speed = Math.max(2600, r.speed - dt * 900);
-        r.dist += r.speed * dt;
-      }
-      for (let i = state.particles.length - 1; i >= 0; i--) {
-        const p = state.particles[i];
-        p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= dt * 0.7;
-        if (p.life <= 0) state.particles.splice(i, 1);
-      }
+function paint(ops, W, H) {
+  for (const op of ops) {
+    ctx.globalAlpha = op.a ?? 1;
+    if (op.t === 'rect') {
+      ctx.fillStyle = op.c;
+      ctx.fillRect(op.x, op.y, op.w, op.h);
+    } else if (op.t === 'poly') {
+      ctx.fillStyle = op.c;
+      ctx.beginPath();
+      op.pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.fill();
+    } else if (op.t === 'circle') {
+      ctx.fillStyle = op.c;
+      ctx.beginPath();
+      ctx.arc(op.x, op.y, Math.max(0.1, op.r), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (op.t === 'ellipse') {
+      ctx.fillStyle = op.c;
+      ctx.beginPath();
+      ctx.ellipse(op.x, op.y, Math.max(0.1, op.rx), Math.max(0.1, op.ry), 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (op.t === 'line') {
+      ctx.strokeStyle = op.c;
+      ctx.lineWidth = op.w;
+      ctx.beginPath();
+      ctx.moveTo(op.x1, op.y1);
+      ctx.lineTo(op.x2, op.y2);
+      ctx.stroke();
+    } else if (op.t === 'text') {
+      ctx.fillStyle = op.c;
+      ctx.font = `${op.weight || 'bold'} ${op.size}px "Trebuchet MS", Verdana, sans-serif`;
+      ctx.textAlign = op.align || 'center';
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 2;
+      ctx.fillText(op.s, op.x, op.y);
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
     }
   }
-  if (state.phase === 'finished' && state.result && !recordedResult) {
-    recordedResult = true;
-    const i = state.circuitIndex;
-    if (!best[i] || state.result.totalTime < best[i]) {
-      best[i] = state.result.totalTime;
-      store.set('ttgp-best', best);
-    }
-    unlocked = Math.max(unlocked, Math.min(CIRCUITS.length - 1, i + 1));
-    store.set('ttgp-unlocked', unlocked);
-  }
-  sound.update(state);
-  paintOps(ctx, buildScene(state, canvas.width, canvas.height, { unlocked, best, circuits: CIRCUITS }), canvas.width, canvas.height);
-  requestAnimationFrame(frame);
+  ctx.globalAlpha = 1;
 }
 
-// Deterministic staged frames: ?shot=title|grid|items|highlands|finish
-const shot = new URLSearchParams(location.search).get('shot');
-if (shot) {
-  if (shot === 'title') {
-    state = newRace(0);
-    state.time = 4;
-    unlocked = 2;
-    best = [118.4, 0, 0];
-  } else if (shot === 'grid') {
-    state = startRace(newRace(0));
-    state.countdown = 1.4;
-    state.time = 2.2;
-  } else if (shot === 'items') {
-    state = stageRace(0, 1057);
-  } else if (shot === 'highlands') {
-    state = stageRace(1, 60 * 52);
-  } else if (shot === 'finish') {
-    state = stageRace(0, 60 * 240);
-  }
-  paintOps(ctx, buildScene(state, canvas.width, canvas.height, { unlocked, best, circuits: CIRCUITS }), canvas.width, canvas.height);
-} else {
+let last = performance.now();
+let finishedHandled = false;
+function frame(now) {
   requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const W = canvas.width;
+  const H = canvas.height;
+
+  if (state.phase === 'countdown') {
+    const beep = Math.ceil(state.countdown);
+    if (beep < lastCountdownBeep && beep >= 1) {
+      lastCountdownBeep = beep;
+      sound.play('count');
+    }
+  }
+  const wasFinished = state.phase === 'finished';
+  stepRace(state, readInput(), dt);
+  for (const event of state.events.splice(0)) sound.play(event);
+  if (state.phase === 'finished' && !wasFinished && !finishedHandled) {
+    finishedHandled = true;
+    onFinish();
+  }
+  if (state.phase !== 'finished') finishedHandled = false;
+  sound.setEngine(Math.min(1, state.player.speed / 34),
+    state.phase === 'racing' || state.phase === 'countdown');
+
+  paint(buildScene(state, W, H, {
+    unlocked: save.unlocked,
+    best: save.best,
+    circuits: CIRCUITS,
+    selected,
+  }), W, H);
 }
+requestAnimationFrame(frame);
